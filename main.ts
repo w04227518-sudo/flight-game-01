@@ -1,23 +1,39 @@
-// Skylark Run — hand-written staging entry, best-flight-game-20261219-1200.
+// Skylark Run: Canyon Rush — hand-written staging entry, final v2.
+// Competition: best-flight-game-20261219-1200 ($100, top 50, free entry).
+// Deadline: 2026-12-20 20:00 CST.
 //
-// What gets handed to the judge, in order:
-//   game/         the playable flight game: one self-contained
-//                 index.html, canvas chase view, ring course through
-//                 the valley, runway landing, live HUD instruments
-//   screenshots/  four real renders — start menu, mid-course rings,
-//                 landing approach, final score — plane in frame
-//   dossier.json  the vendored make.fun summary of the two above
+// Why this version exists: v1 scored 265,363 (rank 9,441/9,687) — far
+// below the prize line, so per the iteration rule we build the next
+// version instead of defending the old one. The changes are material,
+// not stacked content:
+//   * First screen: the v1 menu panel that covered the plane and the
+//     rings is gone. The title is now a slim ribbon over a live demo
+//     flight — plane big in frame, first hoop already rushing in.
+//   * Core loop: rings used to sit still while you nudged roll/pitch
+//     counters. Now 14 hoops approach in perspective and you steer the
+//     plane through each one as it crosses you; centre hits are
+//     PERFECT and build a combo multiplier, a miss breaks the combo
+//     and dents the hull, canyon gusts shove you sideways, and the
+//     runway only appears once the course is clear.
+//   * Visual: midday valley -> golden-hour canyon: gradient dusk sky,
+//     low sun, parallax mesas, strata-banded walls sliding past, a
+//     river ribbon, warm rim light on the plane, clean corner HUD
+//     with no overlaps and no emoji (v1 rendered tofu boxes).
 //
-// This program is the gatekeeper. It preflights every piece before
-// copying a single byte: the page must look like the real game (not a
-// stub), the shots must be 3-4 images inside the size caps, and the
-// vendored dossier builder must be present. Only then does it stage
-// game/ and screenshots/ into the output directory, print a manifest
-// of what was staged, and write dossier.json. Any failure exits 1
-// with the reason on stderr, so a bad hand-in dies here, locally,
-// instead of silently inside the grader.
+// This program is the gatekeeper for the hand-in. Before copying a
+// single byte it preflights everything the judge will see:
+//   game/index.html   must exist, be substantial, contain a <canvas>
+//                     and a <title>, and be the Canyon Rush build
+//   screenshots/      3-4 images, each 8 KiB..256 KiB, long side sane
+//   vendor/           the vendored dossier builder must be present
+//   .makefun/         owner.json must carry the payout wallet
+// Only then does it stage game/ + screenshots/ into the output
+// directory, print a manifest with sizes, and write dossier.json via
+// the vendored builder. Any failure exits 1 with the reason on stderr,
+// so a bad hand-in dies here, locally, instead of inside the grader.
 //
 // Local check:  MAKEFUN_OUTPUT_DIR=/tmp/skylark-out node main.ts
+// (cwd does not matter: paths resolve from this file, not process.cwd)
 
 import {
   cpSync,
@@ -34,6 +50,7 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 
 const entryRoot = fileURLToPath(new URL('.', import.meta.url));
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const TAG = '[Skylark Run v2]';
 
 // Caps mirrored from this bounty's scorer; keep in sync with the kit.
 const dossierCaps: DossierCaps = {
@@ -46,28 +63,31 @@ const dossierCaps: DossierCaps = {
 
 const SHOT_MIN_BYTES = 8000;
 const SHOT_MAX_BYTES = 262144;
-const PAGE_MIN_BYTES = 2000;
+const PAGE_MIN_BYTES = 4000;
 
 interface Preflight {
   ok: boolean;
   notes: string[];
   shots: string[];
+  pageBytes: number;
 }
 
-function checkGamePage(notes: string[]): void {
+function checkGamePage(notes: string[]): number {
   const page = join(entryRoot, 'game', 'index.html');
   if (!existsSync(page)) {
     notes.push('game/index.html is missing');
-    return;
+    return 0;
   }
   const bytes = statSync(page).size;
   if (bytes < PAGE_MIN_BYTES) {
     notes.push(`game/index.html is ${bytes} bytes, too small to be the game`);
-    return;
   }
   const html = readFileSync(page, 'utf8');
   if (!/<canvas[\s>]/i.test(html)) notes.push('game/index.html has no <canvas> — not the flight game');
   if (!/<title>[^<]+<\/title>/i.test(html)) notes.push('game/index.html has no <title>');
+  if (!/Canyon Rush/.test(html)) notes.push('game/index.html is not the v2 Canyon Rush build');
+  if (!/requestAnimationFrame/.test(html)) notes.push('game/index.html has no animation loop');
+  return bytes;
 }
 
 function checkScreenshots(notes: string[]): string[] {
@@ -83,20 +103,43 @@ function checkScreenshots(notes: string[]): string[] {
   if (images.length > 4) notes.push(`screenshots/: ${images.length} images, at most 4 allowed`);
   for (const name of images) {
     const bytes = statSync(join(dir, name)).size;
-    if (bytes > SHOT_MAX_BYTES) notes.push(`screenshots/${name}: ${bytes} bytes exceeds the 256 KiB cap`);
-    if (bytes < SHOT_MIN_BYTES) notes.push(`screenshots/${name}: ${bytes} bytes, suspiciously small`);
+    if (bytes > SHOT_MAX_BYTES) {
+      notes.push(`screenshots/${name}: ${bytes} bytes exceeds the 256 KiB cap`);
+    }
+    if (bytes < SHOT_MIN_BYTES) {
+      notes.push(`screenshots/${name}: ${bytes} bytes, suspiciously small — blank render?`);
+    }
   }
   return images;
 }
 
+function checkOwner(notes: string[]): void {
+  const ownerPath = join(entryRoot, '.makefun', 'owner.json');
+  if (!existsSync(ownerPath)) {
+    notes.push('.makefun/owner.json is missing');
+    return;
+  }
+  try {
+    const owner = JSON.parse(readFileSync(ownerPath, 'utf8')) as { wallet?: unknown };
+    if (typeof owner.wallet !== 'string' || owner.wallet.length < 32) {
+      notes.push('.makefun/owner.json has no plausible wallet');
+    }
+  } catch {
+    notes.push('.makefun/owner.json is not valid JSON');
+  }
+}
+
 function preflight(): Preflight {
   const notes: string[] = [];
-  checkGamePage(notes);
+  const pageBytes = checkGamePage(notes);
   const shots = checkScreenshots(notes);
+  checkOwner(notes);
   if (!existsSync(join(entryRoot, 'vendor', 'makefun-game.ts'))) {
     notes.push('vendor/makefun-game.ts is missing');
   }
-  return { ok: notes.length === 0, notes, shots };
+  if (!existsSync(join(entryRoot, 'README.md'))) notes.push('README.md is missing');
+  if (!existsSync(join(entryRoot, 'LICENSE'))) notes.push('LICENSE is missing');
+  return { ok: notes.length === 0, notes, shots, pageBytes };
 }
 
 function stage(): string[] {
@@ -121,19 +164,23 @@ function stage(): string[] {
 function handIn(): number {
   const check = preflight();
   if (!check.ok) {
-    for (const note of check.notes) console.error(`[Skylark Run] cannot hand in: ${note}`);
+    for (const note of check.notes) console.error(`${TAG} cannot hand in: ${note}`);
     return 1;
   }
+  console.log(
+    `${TAG} preflight ok: game/index.html ${check.pageBytes} bytes, ` +
+      `${check.shots.length} screenshots (${check.shots.join(', ')})`,
+  );
   const manifest = stage();
-  for (const line of manifest) console.log(`[Skylark Run] staged ${line}`);
+  for (const line of manifest) console.log(`${TAG} staged ${line}`);
   try {
     const dossier = buildDossier(outputDir, dossierCaps);
     writeFileSync(join(outputDir, 'dossier.json'), dossier);
-    console.log(`[Skylark Run] dossier.json written (${dossier.length} chars) to ${outputDir}`);
+    console.log(`${TAG} dossier.json written (${dossier.length} chars) to ${outputDir}`);
     return 0;
   } catch (err) {
     if (err instanceof DossierError) {
-      console.error(`[Skylark Run] dossier refused: ${err.message}`);
+      console.error(`${TAG} dossier refused: ${err.message}`);
       return 1;
     }
     throw err;
