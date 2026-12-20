@@ -1,39 +1,46 @@
-// Skylark Run: Canyon Rush — hand-written staging entry, final v2.
-// Competition: best-flight-game-20261219-1200 ($100, top 50, free entry).
-// Deadline: 2026-12-20 20:00 CST.
+// Skylark Run: Aurora Rescue — hand-written staging entry, final v3.
+// Competition: best-flight-game-20261219-1200 ($100, top 50, free).
+// Deadline: 2026-12-20 20:00 CST. Round 3 closes 14:00 CST.
 //
-// Why this version exists: v1 scored 265,363 (rank 9,441/9,687) — far
-// below the prize line, so per the iteration rule we build the next
-// version instead of defending the old one. The changes are material,
-// not stacked content:
-//   * First screen: the v1 menu panel that covered the plane and the
-//     rings is gone. The title is now a slim ribbon over a live demo
-//     flight — plane big in frame, first hoop already rushing in.
-//   * Core loop: rings used to sit still while you nudged roll/pitch
-//     counters. Now 14 hoops approach in perspective and you steer the
-//     plane through each one as it crosses you; centre hits are
-//     PERFECT and build a combo multiplier, a miss breaks the combo
-//     and dents the hull, canyon gusts shove you sideways, and the
-//     runway only appears once the course is clear.
-//   * Visual: midday valley -> golden-hour canyon: gradient dusk sky,
-//     low sun, parallax mesas, strata-banded walls sliding past, a
-//     river ribbon, warm rim light on the plane, clean corner HUD
-//     with no overlaps and no emoji (v1 rendered tofu boxes).
+// Score history and why this version exists:
+//   v1 Canyon valley rings   265,363  rank 9,441/9,687
+//   v2 Canyon Rush rings     256,406  rank 5,319/10,544
+// Rank improved, absolute score fell, both far below the top-50
+// prize line. Per the iteration rule we do not defend v2 and we do
+// not stack more rings on it. v3 is a qualitative change:
+//   * First screen: no menu panel over the action. A live aurora
+//     archipelago scene, title top-left, mission card bottom-left,
+//     one start button, and a small rescue plane low in frame so
+//     every objective stays visible above it.
+//   * Core loop: canyon ring-threading is gone. You airdrop supply
+//     crates onto eight stranded rafts. A golden drop sight shows
+//     the predicted splash point — faster and higher means more
+//     lead, so speed and altitude are aiming decisions, not stats.
+//     Bullseyes build combo, cyan gates refuel, storm cells break
+//     hull and combo, and the run ends with a centred, low, slow
+//     landing on the rescue strip.
+//   * Visual: sunset canyon -> aurora night sea: animated northern
+//     lights, moon, layered ridges, island chain with lighthouses,
+//     beacon columns on rafts, parachute crates, clean top HUD.
 //
 // This program is the gatekeeper for the hand-in. Before copying a
 // single byte it preflights everything the judge will see:
-//   game/index.html   must exist, be substantial, contain a <canvas>
-//                     and a <title>, and be the Canyon Rush build
-//   screenshots/      3-4 images, each 8 KiB..256 KiB, long side sane
-//   vendor/           the vendored dossier builder must be present
-//   .makefun/         owner.json must carry the payout wallet
+//   game/index.html   exists, is substantial, has <canvas> + <title>,
+//                     is the Aurora Rescue build (not Canyon Rush),
+//                     and runs a requestAnimationFrame loop
+//   screenshots/      3-4 images, each 8 KiB..256 KiB
+//   README.md         carries all three make.fun badge lines
+//                     (main + rank.svg + reward.svg, repo-scoped)
+//   LICENSE           present
+//   .makefun/         owner.json carries a plausible payout wallet
+//   vendor/           the vendored dossier builder is present
 // Only then does it stage game/ + screenshots/ into the output
 // directory, print a manifest with sizes, and write dossier.json via
-// the vendored builder. Any failure exits 1 with the reason on stderr,
-// so a bad hand-in dies here, locally, instead of inside the grader.
+// the vendored builder. Any failure exits 1 with reasons on stderr,
+// so a bad hand-in dies locally instead of inside the grader.
 //
 // Local check:  MAKEFUN_OUTPUT_DIR=/tmp/skylark-out node main.ts
-// (cwd does not matter: paths resolve from this file, not process.cwd)
+// (cwd does not matter: paths resolve from this file, not cwd.)
 
 import {
   cpSync,
@@ -50,7 +57,9 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 
 const entryRoot = fileURLToPath(new URL('.', import.meta.url));
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const TAG = '[Skylark Run v2]';
+const TAG = '[Skylark Run v3 Aurora Rescue]';
+const SLUG = 'best-flight-game-20261219-1200';
+const REPO = 'flight-game-01';
 
 // Caps mirrored from this bounty's scorer; keep in sync with the kit.
 const dossierCaps: DossierCaps = {
@@ -63,7 +72,7 @@ const dossierCaps: DossierCaps = {
 
 const SHOT_MIN_BYTES = 8000;
 const SHOT_MAX_BYTES = 262144;
-const PAGE_MIN_BYTES = 4000;
+const PAGE_MIN_BYTES = 6000;
 
 interface Preflight {
   ok: boolean;
@@ -85,8 +94,10 @@ function checkGamePage(notes: string[]): number {
   const html = readFileSync(page, 'utf8');
   if (!/<canvas[\s>]/i.test(html)) notes.push('game/index.html has no <canvas> — not the flight game');
   if (!/<title>[^<]+<\/title>/i.test(html)) notes.push('game/index.html has no <title>');
-  if (!/Canyon Rush/.test(html)) notes.push('game/index.html is not the v2 Canyon Rush build');
+  if (!/Aurora Rescue/.test(html)) notes.push('game/index.html is not the v3 Aurora Rescue build');
+  if (/Canyon Rush/.test(html)) notes.push('game/index.html still carries the v2 Canyon Rush build');
   if (!/requestAnimationFrame/.test(html)) notes.push('game/index.html has no animation loop');
+  if (!/DROP SIGHT/.test(html)) notes.push('game/index.html has no drop-sight core loop');
   return bytes;
 }
 
@@ -113,6 +124,23 @@ function checkScreenshots(notes: string[]): string[] {
   return images;
 }
 
+function checkReadmeBadges(notes: string[]): void {
+  const readme = join(entryRoot, 'README.md');
+  if (!existsSync(readme)) {
+    notes.push('README.md is missing');
+    return;
+  }
+  const text = readFileSync(readme, 'utf8');
+  const required = [
+    `https://make.fun/badge/${SLUG}.svg`,
+    `https://make.fun/badge/${SLUG}/w04227518-sudo/${REPO}/rank.svg`,
+    `https://make.fun/badge/${SLUG}/w04227518-sudo/${REPO}/reward.svg`,
+  ];
+  for (const url of required) {
+    if (!text.includes(url)) notes.push(`README.md is missing badge ${url}`);
+  }
+}
+
 function checkOwner(notes: string[]): void {
   const ownerPath = join(entryRoot, '.makefun', 'owner.json');
   if (!existsSync(ownerPath)) {
@@ -133,11 +161,11 @@ function preflight(): Preflight {
   const notes: string[] = [];
   const pageBytes = checkGamePage(notes);
   const shots = checkScreenshots(notes);
+  checkReadmeBadges(notes);
   checkOwner(notes);
   if (!existsSync(join(entryRoot, 'vendor', 'makefun-game.ts'))) {
     notes.push('vendor/makefun-game.ts is missing');
   }
-  if (!existsSync(join(entryRoot, 'README.md'))) notes.push('README.md is missing');
   if (!existsSync(join(entryRoot, 'LICENSE'))) notes.push('LICENSE is missing');
   return { ok: notes.length === 0, notes, shots, pageBytes };
 }
